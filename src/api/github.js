@@ -1,5 +1,7 @@
 import { formatDate } from "../lib/format.js";
 import { buildReport } from "../lib/report.js";
+import { documentedRelationship, researchEvidence } from "../lib/research.js";
+import { assessFeatureValues } from "../assessment.js";
 
 const API = "https://api.github.com";
 const bundleCache = new Map();
@@ -59,6 +61,7 @@ function briefRepo(repo) {
 function normalizeRepo(repo, readmePushedAt) {
   return {
     fullName: repo.full_name,
+    githubId: repo.id,
     description: repo.description || "",
     htmlUrl: repo.html_url,
     createdAt: repo.created_at,
@@ -68,6 +71,7 @@ function normalizeRepo(repo, readmePushedAt) {
     openIssues: repo.open_issues_count ?? null,
     language: repo.language || "",
     license: repo.license?.spdx_id && repo.license.spdx_id !== "NOASSERTION" ? repo.license.spdx_id : "",
+    archived: Boolean(repo.archived),
     isFork: Boolean(repo.fork),
     parent: repo.parent?.full_name || null,
     source: repo.source?.full_name || null,
@@ -148,6 +152,9 @@ async function loadBundle(fullName, token, onRate) {
   const readmePushedAt = latest.ok && latest.body[0] ? commitDate(latest.body[0]) : null;
   const repo = normalizeRepo(record.body, readmePushedAt);
 
+  const modelFeatures = await collectModelFeatures(repo, token, onRate);
+  const modelAssessment = assessFeatureValues(modelFeatures, "Live GitHub API");
+
   onRate?.(rateBox);
   return {
     fullName: repo.fullName,
@@ -158,9 +165,67 @@ async function loadBundle(fullName, token, onRate) {
     sourceInfo: briefRepo(record.body.source),
     templateInfo: briefRepo(record.body.template_repository),
     sources: sourceList(repo, fetchedAt),
+    modelFeatures,
+    modelAssessment,
     fetchedAt,
     rate: rateBox,
   };
+}
+
+function daysSince(iso) {
+  if (!iso) return null;
+  const time = new Date(iso).getTime();
+  if (!Number.isFinite(time)) return null;
+  return Math.max(0, (Date.now() - time) / 86400000);
+}
+
+async function collectModelFeatures(repo, token, onRate) {
+  const results = {};
+  const get = async (url) => {
+    const result = await request(url, { token });
+    if (result.rate?.remaining != null) {
+      onRate?.({ remaining: Number(result.rate.remaining), limit: Number(result.rate.limit) });
+    }
+    return result;
+  };
+
+  results.days_since_last_commit = daysSince(repo.pushedAt);
+  results.stars_to_forks = repo.forksCount == null ? null : repo.stars == null ? null : repo.stars / Math.max(repo.forksCount, 1);
+  results.archived = repo.archived ? 1 : 0;
+  results.has_license = repo.license ? 1 : 0;
+  results.repo_age_days = daysSince(repo.createdAt);
+
+  const releases = await get(`${API}/repos/${repo.fullName}/releases?per_page=100`);
+  if (releases.ok && Array.isArray(releases.body)) {
+    results.release_count = releases.body.length;
+    const latest = releases.body[0];
+    results.days_since_last_release = daysSince(latest?.published_at || latest?.created_at);
+  } else {
+    results.release_count = null;
+    results.days_since_last_release = null;
+  }
+
+  const contributors = await get(`${API}/repos/${repo.fullName}/contributors?per_page=100`);
+  results.contributor_count = contributors.ok && Array.isArray(contributors.body) ? contributors.body.length : null;
+
+  const merged = await get(`${API}/search/issues?q=repo:${encodeURIComponent(repo.fullName)}+is:pr+is:merged&per_page=1`);
+  results.merged_pr_count = merged.ok ? merged.body.total_count ?? null : null;
+
+  const forks = await get(`${API}/repos/${repo.fullName}/forks?per_page=100&sort=newest`);
+  if (forks.ok && Array.isArray(forks.body)) {
+    results.forks_checked = forks.body.length;
+    const activeCutoff = Date.now() - 180 * 86400000;
+    const active = forks.body.filter((fork) => {
+      const pushed = new Date(fork.pushed_at || 0).getTime();
+      return Number.isFinite(pushed) && pushed >= activeCutoff;
+    }).length;
+    results.active_fork_ratio = forks.body.length ? active / forks.body.length : 0;
+  } else {
+    results.forks_checked = null;
+    results.active_fork_ratio = null;
+  }
+
+  return results;
 }
 
 export async function investigate(fullNames, { token, label, onProgress } = {}) {
@@ -197,6 +262,11 @@ export async function investigate(fullNames, { token, label, onProgress } = {}) 
     label,
     rate: rate.remaining == null ? null : rate,
     fetchedAt,
+    documentedRelationships: [...loaded.values()].flatMap(({ repo }) => {
+      if (!repo) return [];
+      const evidence = documentedRelationship(repo.githubId);
+      return evidence ? [{ from: evidence.reference, to: repo.fullName, style: "dotted", source: evidence.readme_url }] : [];
+    }),
   });
 
   const failures = [...loaded.values()].filter((bundle) => bundle.error).map((bundle) => bundle.error);
@@ -210,5 +280,15 @@ export async function investigate(fullNames, { token, label, onProgress } = {}) 
     report.notFound = true;
   }
   report.fetchedAtLabel = formatDate(fetchedAt);
+  report.research = [...loaded.values()]
+    .filter((bundle) => bundle.repo)
+    .map(({ repo }) => researchEvidence(repo.githubId, repo.fullName));
+  report.modelAssessments = [...loaded.values()]
+    .filter((bundle) => bundle.repo)
+    .map(({ repo, modelFeatures, modelAssessment }) => ({
+      fullName: repo.fullName,
+      features: modelFeatures,
+      assessment: modelAssessment,
+    }));
   return report;
 }
