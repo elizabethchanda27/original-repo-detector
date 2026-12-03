@@ -617,3 +617,60 @@ a.relation-name:hover { text-decoration: underline; }
   .casefile, .relation, .chart-list { grid-template-columns: 1fr; }
   .relation { gap: 6px; }
 }
+/* Score display */
+.model-assessment {
+  margin: 2.5rem 0;
+  padding: 2rem 2.5rem;
+  border: 1px solid #d7e4e2;
+  border-radius: 22px;
+  background: #f8fcfb;
+  box-shadow: 0 8px 24px rgba(25, 70, 70, 0.08);
+}
+
+.score-header {
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  align-items: center;
+  gap: 2rem;
+  margin-bottom: 1.5rem;
+}
+
+.score-label {
+  margin: 0 0 0.25rem;
+  font-weight: 700;
+  color: #315b5c;
+}
+
+.score-number {
+  color: #155e63;
+  font-size: 3.4rem;
+  line-height: 1;
+  font-weight: 800;
+}
+
+.score-number span {
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: #6b8585;
+}
+
+.score-bar {
+  height: 20px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #dce9e7;
+}
+
+.score-bar-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #e2a84b, #238b8d);
+  transition: width 0.7s ease;
+}
+
+@media (max-width: 650px) {
+  .score-header {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+}
