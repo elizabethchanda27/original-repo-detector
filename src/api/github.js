@@ -205,8 +205,28 @@ async function collectModelFeatures(repo, token, onRate) {
     results.days_since_last_release = null;
   }
 
-  const contributors = await get(`${API}/repos/${repo.fullName}/contributors?per_page=100`);
-  results.contributor_count = contributors.ok && Array.isArray(contributors.body) ? contributors.body.length : null;
+  const contributorPages = [];
+  let contributorPage = 1;
+  
+  while (true) {
+    const contributors = await get(
+      `${API}/repos/${repo.fullName}/contributors?per_page=100&page=${contributorPage}`
+    );
+  
+    if (!contributors.ok || !Array.isArray(contributors.body)) {
+      break;
+    }
+  
+    contributorPages.push(...contributors.body);
+  
+    if (contributors.body.length < 100) {
+      break;
+    }
+  
+    contributorPage += 1;
+  }
+  
+  results.contributor_count = contributorPages.length;
 
   const merged = await get(`${API}/search/issues?q=repo:${encodeURIComponent(repo.fullName)}+is:pr+is:merged&per_page=1`);
   results.merged_pr_count = merged.ok ? merged.body.total_count ?? null : null;
