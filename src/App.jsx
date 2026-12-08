@@ -67,6 +67,16 @@ export default function App() {
           <button type="button" aria-current={view === "tool" ? "page" : undefined} onClick={() => setView("tool")}>Detector</button>
           <button type="button" aria-current={view === "findings" ? "page" : undefined} onClick={() => setView("findings")}>Team findings</button>
         </div>
+        <div className="team-mark" aria-label="Microsoft 3B team" title="Microsoft 3B">
+          <span className="die">
+            <span className="die-face die-front"><span>M</span>3B</span>
+            <span className="die-face die-back" aria-hidden="true" />
+            <span className="die-face die-right" aria-hidden="true"><i /><i /><i /></span>
+            <span className="die-face die-left" aria-hidden="true" />
+            <span className="die-face die-top" aria-hidden="true" />
+            <span className="die-face die-bottom" aria-hidden="true" />
+          </span>
+        </div>
       </nav>
 
       {view === "findings" ? <Findings /> : <>
